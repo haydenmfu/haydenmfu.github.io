@@ -31,6 +31,16 @@ function makeCard(sketch: HTMLCanvasElement, ratio: number, photo?: HTMLCanvasEl
 }
 
 const GRAPHITE = '38,38,42';
+/** The page's type (see sketchbook.css): the canvas sets its words in the same faces. */
+const TYPE = { hand: 'cursive', handWeight: '500', handScale: 1, label: 'cursive', labelWeight: '500', labelStyle: 'normal', labelUpper: false };
+function readType() {
+  const css = getComputedStyle(document.documentElement), v = (k: string) => css.getPropertyValue(k).trim();
+  Object.assign(TYPE, { hand: v('--hand') || 'cursive', handWeight: v('--hand-weight') || '400', handScale: parseFloat(v('--hand-scale')) || 1,
+    label: v('--label') || 'serif', labelWeight: v('--label-weight') || '400', labelStyle: v('--label-style') || 'normal', labelUpper: v('--label-case') === 'uppercase' });
+}
+const handFont = (px: number) => `${TYPE.handWeight} ${px * TYPE.handScale}px ${TYPE.hand}`;
+const labelFont = (px: number) => `${TYPE.labelStyle} ${TYPE.labelWeight} ${px}px ${TYPE.label}`;
+const labelText = (s: string) => (TYPE.labelUpper ? s.toUpperCase() : s);
 const BASE = '/sketchbook';
 // Must match tools/manga/book_frames.py: ribbon width, page height, where each ribbon leaves the foot.
 const RIBBON_W = 0.62, PAGE_H = 21, STRAIGHT = 0.36;
@@ -97,11 +107,10 @@ function blankSheet(index: number, color: string) {
   g.strokeStyle = `rgba(${GRAPHITE},.28)`; g.lineWidth = 1.2; g.beginPath();   // a little tone in one corner
   for (let i = 0; i < 26; i++) { const x = w - 60 - i * 9 + r() * 4, len = 40 + r() * 70 - i * 2; if (len > 8) { g.moveTo(x, h - 44); g.lineTo(x + len * 0.64, h - 44 - len * 0.77); } }
   g.stroke();
-  g.fillStyle = color; g.font = 'italic 400 190px Newsreader, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = color; g.font = handFont(190); g.textAlign = 'center'; g.textBaseline = 'middle';
   g.globalAlpha = 0.9; g.fillText(String(index + 1).padStart(2, '0'), w / 2, h * 0.44);
-  g.globalAlpha = 1; g.fillStyle = `rgba(${GRAPHITE},.5)`; g.font = '500 17px "IBM Plex Mono", monospace';
-  try { (g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '3px'; } catch { /* older browsers */ }
-  g.fillText('NOT YET DRAWN', w / 2, h * 0.62);
+  g.globalAlpha = 1; g.fillStyle = `rgba(${GRAPHITE},.5)`; g.font = labelFont(26);
+  g.fillText(labelText('Not yet drawn'), w / 2, h * 0.62);
   return c;
 }
 
@@ -153,6 +162,8 @@ export class Engine {
       t.addEventListener(k, f as EventListener, o); this.off.push(() => t.removeEventListener(k, f as EventListener, o));
     };
     on(window, 'resize', () => this.resize());
+    // A face that arrives after the first drawing (Safari can resolve fonts.load before the stylesheet is in): draw again.
+    if (document.fonts) on(document.fonts, 'loadingdone', () => { this.dirty = true; });
     on(canvas, 'pointermove', (e: PointerEvent) => this.point(e.clientX, e.clientY));
     on(canvas, 'pointerleave', () => { this.hover = null; this.dirty = true; });
     on(canvas, 'pointerdown', (e: PointerEvent) => { if (this.mode === 'cover') this.warm(this.ribbonAt(e.clientX, e.clientY)); });
@@ -174,7 +185,7 @@ export class Engine {
   private async load() {
     this.book = await (await fetch(`${BASE}/book/frames.json`)).json();
     const first = this.book.order[0];
-    const [cover] = await Promise.all([loadImage(this.frameUrl(first, 0)), document.fonts?.load('italic 40px Newsreader').catch(() => undefined)]);
+    const [cover] = await Promise.all([loadImage(this.frameUrl(first, 0)), (readType(), Promise.all([document.fonts?.load(handFont(40)), document.fonts?.load(labelFont(13)), document.fonts?.ready]).catch(() => undefined))]);
     if (this.dead) return;
     this.cover = cover;
     const w = Math.round(this.book.size[0] * 0.5), h = Math.round(this.book.size[1] * 0.5);
@@ -441,7 +452,7 @@ export class Engine {
       g.globalAlpha = alpha * 0.92;
       g.transform((b[0] - a[0]) / LW, (b[1] - a[1]) / LW, (d[0] - a[0]) / LH, (d[1] - a[1]) / LH, a[0], a[1]);
       g.fillStyle = `rgb(${GRAPHITE})`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = 'italic 400 168px Newsreader, Georgia, serif';
+      g.font = handFont(168);
       g.fillText(this.name, LW / 2, LH / 2 + 8);
     }
     g.restore();
@@ -449,7 +460,7 @@ export class Engine {
       g.save(); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.textAlign = 'left'; g.textBaseline = 'top';
       for (const l of this.coverLabels(fit)) {
         const hot = this.hover === l.name;
-        g.font = `500 ${l.size}px "IBM Plex Mono", monospace`;
+        g.font = labelFont(l.size);
         g.fillStyle = hot ? this.sections[l.name].color : `rgba(${GRAPHITE},.8)`;
         let x = l.x0;
         l.text.forEach((c, n) => { g.fillText(c, x, l.y); x += l.adv[n] + l.track; });
@@ -465,11 +476,11 @@ export class Engine {
     const g = this.ctx, fr = this.book.anims[this.book.order[0]][0];
     g.save();
     let out: { name: SectionId; text: string[]; adv: number[]; track: number; size: number; x0: number; x1: number; y: number }[] = [];
-    for (let size = 12; size >= 8.5; size -= 0.5) {
-      g.font = `500 ${size}px "IBM Plex Mono", monospace`;
-      const track = size * 0.18;
+    for (let size = Math.round(clamp(this.vw / 72, 14, 21) * 2) / 2; size >= 9; size -= 0.5) {   // larger on a wide screen
+      g.font = labelFont(size);
+      const track = TYPE.labelUpper ? size * 0.18 : size * 0.02;
       out = fr.ribbons.map(r => {
-        const text = [...this.sections[r.name].label.toUpperCase()], adv = text.map(c => g.measureText(c).width);
+        const text = [...labelText(this.sections[r.name].label)], adv = text.map(c => g.measureText(c).width);
         const w = adv.reduce((p, q) => p + q, 0) + track * (adv.length - 1), cx = clamp(fit.ox + r.end[0] * fit.k, w / 2 + 6, this.vw - w / 2 - 6);
         return { name: r.name, text, adv, track, size, x0: cx - w / 2, x1: cx + w / 2, y: fit.oy + r.end[1] * fit.k + 18 };
       });
@@ -615,15 +626,15 @@ export class Engine {
         const inner = -s.side, x = s.b.x + inner * (w / 2 + 0.16 * sc), cs = Math.min(sc, 190);
         g.globalAlpha = a * clamp((s.b.z - 3.2) / 1.6);
         g.textAlign = inner > 0 ? 'left' : 'right'; g.textBaseline = 'alphabetic';
-        g.fillStyle = `rgb(${GRAPHITE})`; g.font = `italic 400 ${0.17 * cs}px Newsreader, Georgia, serif`;
+        g.fillStyle = `rgb(${GRAPHITE})`; g.font = handFont(0.17 * cs);
         const title = s.stop ? s.stop.title : 'Close the book', label = title.length > 26 ? `${title.slice(0, 25)}…` : title;
         const room = Math.min(Math.abs(s.on.x - x) - 0.14 * cs, inner > 0 ? this.vw - 8 - x : x - 8), wide = g.measureText(label).width;   // clear of the line, and on screen
-        if (wide > room) g.font = `italic 400 ${0.17 * cs * Math.max(0.6, room / wide)}px Newsreader, Georgia, serif`;
+        if (wide > room) g.font = handFont(0.17 * cs * Math.max(0.6, room / wide));
         g.fillText(label, x, s.b.y - 0.15 * cs);
         const tw = g.measureText(label).width;
         this.rects.push({ key: s.key, rect: { x: (inner > 0 ? x : x - tw) - 8, y: s.b.y - 0.48 * cs, w: tw + 16, h: 0.56 * cs } });
-        g.font = `500 ${Math.max(0.06 * cs, 7)}px "IBM Plex Mono", monospace`;
-        g.fillStyle = sec.color; g.fillText(s.stop ? (s.stop.when ?? `No. ${String(s.i + 1).padStart(2, '0')}`).toUpperCase() : 'THE END OF THE LINE', x, s.b.y - 0.37 * cs);
+        g.font = labelFont(Math.max(0.075 * cs, 8));
+        g.fillStyle = sec.color; g.fillText(s.stop ? labelText(s.stop.when ?? `No. ${String(s.i + 1).padStart(2, '0')}`) : labelText('The end of the line'), x, s.b.y - 0.37 * cs);
         if (hot) { const tw = Math.min(0.9 * cs, 120); g.fillRect(inner > 0 ? x : x - tw, s.b.y - 0.09 * cs, tw, Math.max(1.5, 0.012 * cs)); }
       }
     }
