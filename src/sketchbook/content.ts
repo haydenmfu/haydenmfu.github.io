@@ -153,6 +153,18 @@ const researchStops: Stop[] = [
     more: [figure('corn2', 2.926, 'How well each forecast matches the weather over corn, by lead time')],
   },
   {
+    title: 'Weather Markets',
+    when: 'Since Nov 2026',
+    meta: 'Forecasting / Prediction Markets / 2026',
+    body: [
+      "Can a forecast beat Kalshi's daily temperature markets? Each market settles on an official climate station's high or low, so I built models for those stations: a gradient-boosted correction over NOAA station guidance, HRRR and ECMWF runs, the National Blend's percentiles and live observations, each used only from the moment it was actually published. Collectors log order books and trades for all 24 cities, and backtests score every model on the market's own brackets, after fees, with late fills and only the size that actually traded.",
+      "The market turned out to be close to calibrated and hard to beat. With honest timing the model drew level with it the day before and earned a cent or two a contract on paper, about one price step. That edge faded from September 2026, around when Google's WeatherNext 3 forecasts went public. Adding WeatherNext 3 brought the model back level with the market, not ahead, and on the day itself the market stays in front. The real test is now paper trading on live data, with every order recorded before its decision time.",
+    ],
+    tags: ['Python', 'LightGBM', 'SLURM', 'WeatherNext 3'],
+    team: 'A Cornell Geo Data project',
+    art: figure('kalshi', 1.6, 'How far behind the market each model is, by when the bet is placed'),
+  },
+  {
     ...project('Irrigation Data Assimilation'),
     art: figure('particles', 1.423, 'Soil moisture and inferred irrigation'),
     more: [figure('workflow', 2.217, 'The estimation loop, window by window')],
